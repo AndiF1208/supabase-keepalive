@@ -17,7 +17,7 @@ For every project your access token can see (or only the ones you list):
 3. **Active** (`ACTIVE_HEALTHY`):
    - picks one table in the `public` schema, preferring one the `anon` role can read,
    - reads one row with `GET /rest/v1/<table>?select=*&limit=1`, trying the legacy `anon` key, then the publishable key, and only then reveals and uses the secret key.
-   A `2xx` answer counts as success, and so does a Postgres error such as `42501 permission denied`, because the request reached the database. PostgREST errors (`PGRST...`) and rejected keys count as failures.
+   A `2xx` answer counts as success, and so does a Postgres access error of SQLSTATE class 42 such as `42501 permission denied`, because the table query ran in the database. PostgREST errors (`PGRST...`), connection errors (such as `57P03`) and rejected keys count as failures.
 4. **Any other state** (for example `ACTIVE_UNHEALTHY`, `RESTORE_FAILED`): reported as a problem, no ping.
 
 A project without any table in the `public` schema is reported as a problem: create a small table there (it may stay empty) so the script has something to read.
@@ -68,7 +68,7 @@ Run it once a day. A paused project is restored by one run and pinged by a later
 
 ### macOS (launchd)
 
-1. Store the token in your login keychain. `launchd-run.sh` reads it from there when `SUPABASE_ACCESS_TOKEN` is not set:
+1. Store the token in your keychain. `launchd-run.sh` reads it from there when `SUPABASE_ACCESS_TOKEN` is not set:
 
    ```bash
    security add-generic-password -s supabase-keepalive -a "$USER" -w
@@ -115,6 +115,15 @@ The report lands in `state/last-run.txt`; errors go to stderr, which cron mails 
 | `0` | No problems: every selected project was pinged or skipped while in transition |
 | `1` | At least one problem: a paused project, a failed ping, a missing table, a critical state, an API error or an unknown project ref |
 | `2` | Setup error: missing token or tool, or an empty `SUPABASE_PROJECT_REFS` |
+
+## Limitations
+
+- Run one instance at a time. Overlapping runs share the report and log files and can interleave or rotate them twice.
+- Project names containing line breaks and table names that are only dots or end in a line break are not supported.
+- Legacy `anon` keys are matched by `type` `legacy`; on projects whose key list has no type, the script falls back to the publishable or secret key.
+- The secret-key fallback requests the revealed key list, which contains all secret keys of the project; only one is used, and the response is deleted after the run.
+- If reading the API keys fails, the report shows the last HTTP status of the run, not the key request.
+- An empty but successful project list counts as zero projects and exits `0`.
 
 ## Security notes
 

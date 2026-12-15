@@ -1,8 +1,12 @@
 #!/bin/bash
 # launchd wrapper (macOS): runs keepalive.sh, appends its output to state/launchd.log
 # and shows a macOS notification (best effort) when a run reports a problem.
-# The token comes from SUPABASE_ACCESS_TOKEN or, if unset, from the login keychain:
+# The token comes from SUPABASE_ACCESS_TOKEN or, if unset, from the keychain:
 #   security add-generic-password -s supabase-keepalive -a "$USER" -w
+# Take it out of the environment before any subprocess starts.
+TOKEN="${SUPABASE_ACCESS_TOKEN:-}"
+export -n TOKEN
+unset SUPABASE_ACCESS_TOKEN
 umask 077
 D="$(cd "$(dirname "$0")" && pwd)"
 STATE_DIR="${SUPABASE_KEEPALIVE_STATE_DIR:-$D/state}"
@@ -12,8 +16,7 @@ notify() {
     || echo "notification failed" >&2
 }
 mkdir -p "$STATE_DIR" || { notify "cannot create $STATE_DIR"; exit 2; }
-TOKEN="${SUPABASE_ACCESS_TOKEN:-$(security find-generic-password -s supabase-keepalive -a "$USER" -w "$HOME/Library/Keychains/login.keychain-db" 2>/dev/null)}"
-unset SUPABASE_ACCESS_TOKEN  # only keepalive.sh gets the token
+[ -n "$TOKEN" ] || TOKEN="$(security find-generic-password -s supabase-keepalive -a "$USER" -w 2>/dev/null)"
 
 OUT="$(SUPABASE_ACCESS_TOKEN="$TOKEN" "$D/keepalive.sh" 2>&1)"; RC=$?
 unset TOKEN

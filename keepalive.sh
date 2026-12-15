@@ -13,6 +13,10 @@
 #
 # Exit 0 = no problems, 1 = at least one problem, 2 = setup error.
 set -uo pipefail
+# Take the token out of the environment before any subprocess starts.
+TOKEN="${SUPABASE_ACCESS_TOKEN:-}"
+export -n TOKEN
+unset SUPABASE_ACCESS_TOKEN
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STATE_DIR="${SUPABASE_KEEPALIVE_STATE_DIR:-$DIR/state}"
@@ -20,8 +24,6 @@ REPORT="$STATE_DIR/last-run.txt"
 JSONL="$STATE_DIR/history.jsonl"
 API="https://api.supabase.com"
 TS="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-TOKEN="${SUPABASE_ACCESS_TOKEN:-}"
-unset SUPABASE_ACCESS_TOKEN  # child processes do not need it
 
 umask 077
 fatal() { echo "FATAL: $1" >&2; exit 2; }
@@ -47,7 +49,7 @@ BODY="$TMP/body"
 request() { # request HEADER_LINES CURL_ARGS... -> HTTP code, body in $BODY
   local headers="$1" code; shift
   rm -f "$BODY"
-  code="$(printf '%s' "$headers" | curl -q -sS -g -m 45 --proto =https -K - -o "$BODY" -w '%{http_code}' "$@" 2>/dev/null)" || code=000
+  code="$(printf '%s' "$headers" | curl -q -sS -g -m 45 --proto =https -K - -o "$BODY" -w '%{http_code}' "$@" 2>/dev/null)" || { code=000; rm -f "$BODY"; }
   printf '%s' "$code"
 }
 api() { # api METHOD PATH [curl args...]
@@ -117,8 +119,9 @@ while IFS=$'\x1f' read -r ref status name; do
     pub="$(key '.type=="publishable"')"
   fi
 
-  # Success = 2xx, or a Postgres SQLSTATE error such as 42501 (permission denied):
-  # the request reached the database. PGRST* errors stop in front of it.
+  # Success = 2xx, or a Postgres error of SQLSTATE class 42 such as 42501
+  # (permission denied): the table query ran in the database. Connection errors
+  # (e.g. 57P03) and PGRST* errors stop in front of it and count as failures.
   result=""
   for kind in anon pub sec; do
     case "$kind" in
@@ -138,7 +141,7 @@ header = \"Accept-Profile: public\"
     HTTP="$(request "$headers" "$url")"
     if [[ "$HTTP" =~ ^2 ]]; then result="read ok via $kind, HTTP $HTTP"; break; fi
     code="$(jq -r '.code // empty' "$BODY" 2>/dev/null)"
-    if [[ "$code" =~ ^[0-9A-Z]{5}$ && "$code" != PGRST* ]]; then
+    if [[ "$code" =~ ^42[0-9A-Z]{3}$ ]]; then
       result="reached database via $kind, HTTP $HTTP, Postgres error $code"; break
     fi
   done
