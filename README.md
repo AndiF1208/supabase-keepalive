@@ -1,5 +1,7 @@
 # supabase-keepalive: keep free-tier Supabase projects from pausing
 
+[![CI](https://github.com/AndiF1208/supabase-keepalive/actions/workflows/ci.yml/badge.svg)](https://github.com/AndiF1208/supabase-keepalive/actions/workflows/ci.yml)
+
 **supabase-keepalive** is a small Bash script that helps keep free-tier Supabase projects active. It finds your projects through the Supabase Management API, requests a restore for any that are paused, and sends one real database read to each active project. Run it on a schedule with launchd (macOS) or cron (Linux).
 
 ## Why free Supabase projects get paused
