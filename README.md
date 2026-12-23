@@ -68,7 +68,7 @@ All settings come from environment variables. Nothing is hard-coded.
 
 The script uses these Management API operations: list projects, run one SQL query that only reads (to pick a table), read project API keys (the secret key only as a last resort), and restore a project. A scoped token needs permission for each of them; restore is only needed if you want paused projects restored automatically.
 
-For the SQL query endpoint, Supabase's [API description](https://api.supabase.com/api/v1-json) lists database write permission, although the script's query only reads. Whether read permission alone is enough has not been tested.
+For the SQL query endpoint, Supabase's [API description](https://api.supabase.com/api/v1-json) lists `database_read` and `database_write` as permissions; the script's query only reads. Whether read permission alone is enough has not been tested.
 
 ## Schedule it
 
@@ -106,10 +106,10 @@ mkdir -p ~/.config/supabase-keepalive
 ```
 
 ```cron
-0 9 * * * out="$(SUPABASE_ACCESS_TOKEN="$(cat ~/.config/supabase-keepalive/token)" /path/to/supabase-keepalive/keepalive.sh 2>&1)" || echo "$out"
+0 9 * * * out="$(SUPABASE_ACCESS_TOKEN="$(cat ~/.config/supabase-keepalive/token)" /path/to/supabase-keepalive/keepalive.sh 2>&1)" || printf '\%s\n' "$out"
 ```
 
-A successful run prints nothing. A failed run prints its full output, which cron mails to you if mail is set up.
+A successful run prints nothing. A failed run prints its full output, which cron mails to you if mail is set up. The backslash before `%` is crontab syntax.
 
 ## Output and exit codes
 
