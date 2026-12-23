@@ -106,7 +106,7 @@ mkdir -p ~/.config/supabase-keepalive
 ```
 
 ```cron
-0 9 * * * out="$(SUPABASE_ACCESS_TOKEN="$(cat ~/.config/supabase-keepalive/token)" /path/to/supabase-keepalive/keepalive.sh 2>&1)" || printf '\%s\n' "$out"
+0 9 * * * out="$(SUPABASE_ACCESS_TOKEN="$(cat ~/.config/supabase-keepalive/token)" /path/to/supabase-keepalive/keepalive.sh 2>&1)" || { status=$?; printf '\%s\n' "$out"; exit "$status"; }
 ```
 
 A successful run prints nothing. A failed run prints its full output, which cron mails to you if mail is set up. The backslash before `%` is crontab syntax.
