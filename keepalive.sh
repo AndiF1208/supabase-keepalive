@@ -79,7 +79,7 @@ done
 
 problems=0; awake=0; skipped=0; count=0
 out=("Supabase keepalive  $TS")
-say() { local LC_ALL=C; set -- "${1//[[:cntrl:]]/}"; out+=("${1//$'\xc2'[$'\x80'-$'\x9f']/}"); }  # strip control characters
+say() { out+=("$(jq -rn --arg line "$1" '$line | gsub("(?<c>[\\p{Cc}\\\\])"; "\\x" + (.c | @uri | .[-2:]))')"); }  # Escape controls and backslashes as \xNN.
 
 while IFS=$'\x1f' read -r ref status name; do
   [[ -n "$ref$status$name" ]] || continue  # no projects at all
@@ -106,7 +106,7 @@ while IFS=$'\x1f' read -r ref status name; do
   if [[ ! "$HTTP" =~ ^2 ]] || ! jq -e 'type=="array"' "$BODY" >/dev/null 2>&1; then
     say "$line -> table lookup FAILED (HTTP $HTTP)"; problems=$((problems+1)); continue
   fi
-  tbl="$(jq -r '.[0].table_name // empty' "$BODY")"
+  IFS= read -r -d '' tbl < <(jq -j '.[0].table_name // empty' "$BODY")
   if [[ -z "$tbl" ]]; then
     say "$line -> FAILED: no table in the public schema to read (see README)"; problems=$((problems+1)); continue
   fi
