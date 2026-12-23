@@ -79,7 +79,7 @@ done
 
 problems=0; awake=0; skipped=0; count=0
 out=("Supabase keepalive  $TS")
-say() { out+=("$1"); }
+say() { local LC_ALL=C; set -- "${1//[[:cntrl:]]/}"; out+=("${1//$'\xc2'[$'\x80'-$'\x9f']/}"); }  # strip control characters
 
 while IFS=$'\x1f' read -r ref status name; do
   [[ -n "$ref$status$name" ]] || continue  # no projects at all
