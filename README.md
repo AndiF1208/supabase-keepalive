@@ -2,13 +2,17 @@
 
 [![CI](https://github.com/AndiF1208/supabase-keepalive/actions/workflows/ci.yml/badge.svg)](https://github.com/AndiF1208/supabase-keepalive/actions/workflows/ci.yml)
 
-**supabase-keepalive** is a small Bash script that helps keep free-tier Supabase projects active. It finds your projects through the Supabase Management API, requests a restore for any that are paused, and sends one real database read to each active project. Run it on a schedule with launchd (macOS) or cron (Linux).
+**supabase-keepalive** is a Supabase keepalive script in Bash for developers with projects on the Supabase Free plan, where projects with low activity get paused. It finds your projects through the Supabase Management API, requests a restore for any that are paused, and sends one real database read to each active project. Run it on a schedule with launchd (macOS) or cron (Linux).
+
+```bash
+git clone https://github.com/AndiF1208/supabase-keepalive.git && cd supabase-keepalive
+```
 
 ## Why free Supabase projects get paused
 
-Supabase pauses projects on the Free plan after a period of low activity (see [Supabase: free project pausing](https://supabase.com/docs/guides/platform/free-project-pausing)). A paused project stops serving its API and database until it is restored.
+Supabase pauses Free plan projects that show low activity over a 7-day period. It gives no exact threshold, but says that typically a few user requests to the database each day over the previous week are enough (see [Supabase: free project pausing](https://supabase.com/docs/guides/platform/free-project-pausing)).
 
-Not every request counts as activity. Calls to the Management API (`api.supabase.com`) and to `/auth/v1/health` do not reach your database. A read of a real table through the project's own REST endpoint (`https://<ref>.supabase.co/rest/v1/<table>`) does, and that is the request supabase-keepalive sends. Supabase does not publish an exact activity threshold, so treat this as best-effort activity, not a guarantee.
+Listing projects through the Management API (`api.supabase.com`) or calling `/auth/v1/health` does not read your tables. supabase-keepalive therefore reads a real table through the project's own REST endpoint (`https://<ref>.supabase.co/rest/v1/<table>`). Treat this as best effort, not a guarantee.
 
 ## What it does
 
@@ -32,9 +36,9 @@ A project without any table in the `public` schema is reported as a problem: cre
 
 ## Quick start
 
+In the clone directory:
+
 ```bash
-git clone https://github.com/AndiF1208/supabase-keepalive.git
-cd supabase-keepalive
 read -rs SUPABASE_ACCESS_TOKEN && export SUPABASE_ACCESS_TOKEN   # paste the token, press Enter
 ./keepalive.sh
 ```
@@ -62,11 +66,13 @@ All settings come from environment variables. Nothing is hard-coded.
 
 ### Token permissions
 
-The script uses these Management API operations: list projects, run a read-only SQL query (to pick a table), read project API keys (the secret key only as a last resort), and restore a project. A scoped token needs permission for each of them; restore is only needed if you want paused projects restored automatically.
+The script uses these Management API operations: list projects, run one SQL query that only reads (to pick a table), read project API keys (the secret key only as a last resort), and restore a project. A scoped token needs permission for each of them; restore is only needed if you want paused projects restored automatically.
+
+For the SQL query endpoint, Supabase's [API description](https://api.supabase.com/api/v1-json) lists database write permission, although the script's query only reads. Whether read permission alone is enough has not been tested.
 
 ## Schedule it
 
-Run it once a day. A paused project is restored by one run and pinged by a later run once it reports `ACTIVE_HEALTHY` again.
+Run it at least once a day. More often is safer, because one run normally sends only one table read per project. A paused project is restored by one run and pinged by a later run once it reports `ACTIVE_HEALTHY` again.
 
 ### macOS (launchd)
 
@@ -82,7 +88,8 @@ Run it once a day. A paused project is restored by one run and pinged by a later
    mkdir -p ~/Library/LaunchAgents
    PLIST=~/Library/LaunchAgents/com.example.supabase-keepalive.plist
    cp com.example.supabase-keepalive.plist "$PLIST"
-   plutil -replace ProgramArguments.1 -string "$PWD/launchd-run.sh" "$PLIST"
+   plutil -remove ProgramArguments.1 "$PLIST"
+   plutil -insert ProgramArguments.1 -string "$PWD/launchd-run.sh" "$PLIST"
    plutil -lint "$PLIST"
    launchctl bootstrap gui/$(id -u) "$PLIST"
    ```
@@ -99,14 +106,14 @@ mkdir -p ~/.config/supabase-keepalive
 ```
 
 ```cron
-0 9 * * * SUPABASE_ACCESS_TOKEN="$(cat ~/.config/supabase-keepalive/token)" /path/to/supabase-keepalive/keepalive.sh > /dev/null
+0 9 * * * out="$(SUPABASE_ACCESS_TOKEN="$(cat ~/.config/supabase-keepalive/token)" /path/to/supabase-keepalive/keepalive.sh 2>&1)" || echo "$out"
 ```
 
-The report lands in `state/last-run.txt`; errors go to stderr, which cron mails to you if mail is set up.
+A successful run prints nothing. A failed run prints its full output, which cron mails to you if mail is set up.
 
 ## Output and exit codes
 
-- `state/last-run.txt`: report of the latest completed run
+- `state/last-run.txt`: report of the latest run, or a single `FATAL` line if the project list failed or a project ref was unknown. Setup errors do not update it.
 - `state/history.jsonl`: one line per completed run, for example `{"ts":"...","projects":3,"pinged":3,"skipped":0,"problems":0}`. Runs that stop early (setup error, API unreachable) write no history line.
 - `state/launchd.log`: launchd output (wrapper only)
 
@@ -130,27 +137,35 @@ The report lands in `state/last-run.txt`; errors go to stderr, which cron mails 
 ## Security notes
 
 - A personal access token can manage your projects. Keep it in the keychain or a private file, never in the repository or the plist.
-- The token and API keys are passed to `curl` through standard input, not as command-line arguments, so they do not show up in process listings. `curl` ignores `~/.curlrc`, does not follow redirects and only speaks HTTPS.
+- The token and API keys are passed to `curl` through standard input, so they do not appear in its command-line arguments. `curl` ignores `~/.curlrc`, does not follow redirects and only speaks HTTPS.
 - The secret API key is revealed only when the `anon` and publishable keys cannot reach the table, and it is used for nothing but one `select ... limit 1`. Responses stay in a private temporary directory that is deleted after each run.
 - Requests go only to `api.supabase.com` and your own `*.supabase.co` projects. State files are created with mode `600`.
 
 ## FAQ
 
-### How do I stop my Supabase project from pausing on the free plan?
+### How do I prevent a Supabase project from pausing?
 
-Give the project regular real database activity. supabase-keepalive sends a daily REST read of one of your tables, which is the kind of request that reaches the database. Supabase gives no exact threshold, so this is best effort; a paid plan removes automatic pausing.
+Give it regular database activity, for example by running supabase-keepalive on a schedule. That is best effort; projects under a paid plan are not subject to automatic pausing.
 
-### Does a cron job that calls the Supabase health endpoint keep the project alive?
+### What counts as database activity?
 
-No. `/auth/v1/health` and the Management API do not touch your database. The request has to reach Postgres, for example a PostgREST read of a table.
+Supabase speaks of user requests to the database and gives no exact threshold. This script sends a REST read of a real table rather than relying on `/auth/v1/health` or a project listing, which do not read your tables.
 
-### Can it restore a project that is already paused?
+### How many requests are needed to prevent a pause?
 
-It requests a restore through the Management API. Restoring takes a while; a later run pings the project once it reports `ACTIVE_HEALTHY`.
+Supabase gives no exact number; typically a few user requests to the database each day over the previous week are enough. One run normally sends one table read per active project, so running it several times a day is safer.
+
+### How do I restore a paused Supabase project?
+
+Run the script: it requests a restore through the Management API, and a later run pings the project once it reports `ACTIVE_HEALTHY`. Supabase allows a restore for up to 1 year after the pause.
+
+### Will I lose my data if my project pauses?
+
+According to Supabase, a project restored within 1 year returns to its previous state, including data and configurations.
 
 ### My project has no tables. Does it work?
 
-Not yet: the script reports it as a problem. Create any small table in the `public` schema; it can stay empty and does not need to be readable by `anon`.
+Not until you create a table in the `public` schema. It can stay empty and does not need to be readable by `anon`.
 
 ### Can I keep only some projects awake?
 
@@ -158,11 +173,11 @@ Yes. Set `SUPABASE_PROJECT_REFS`, for example `SUPABASE_PROJECT_REFS=abcdefghijk
 
 ### Does it work with the new publishable and secret API keys?
 
-Yes. It tries the legacy `anon` key first, then the publishable key, then the secret key. New-style keys are sent only in the `apikey` header, as PostgREST expects.
+Yes, as fallbacks after the legacy `anon` key. They are sent only in the `apikey` header.
 
 ### Does it need a server or GitHub Actions?
 
-No. It runs on any machine with `bash`, `curl`, `jq` and `python3`. On macOS the included launchd job handles scheduling; on Linux use cron or a systemd timer.
+No. It runs on any machine that meets the [requirements](#requirements), scheduled with launchd, cron or a systemd timer.
 
 ## License
 
